@@ -47,6 +47,7 @@ async function ensureBrowser() {
         browserInitializing = true
         try {
             browser = await puppeteer.launch({
+                downloadBehavior: { policy: "deny" },
                 executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
                 args: ["--no-sandbox", '--disable-dev-shm-usage', '--disable-setuid-sandbox']
             })
@@ -223,17 +224,24 @@ app.get('/og/{*splat}', async function(req, res) {
     }
 })
 
-app.get("/{*splat}", async function(req, res, next) {
-    await ensureBrowser()
+app.get("/{*splat}", async function(req, res) {
 
     let path = new URL(req.originalUrl, `http://${req.hostname}`).pathname
     path = path.replace("/&_escaped_fragment_=", "")
     if(path == "/index.html.gz") {
         path = "/"
     }
-    const from = SERVER_ROOT + path
+    // Express decoded the matched segments. Check the path only, so dots in
+    // book titles and file names in query parameters do not hide reader pages.
+    const decodedPath = req.params.splat?.join("/") || ""
+    if (/^(?:export|assets|api|bilder|xsd)(?:\/|$)/i.test(decodedPath)
+        || /(?:^|\/)\.[^/]/.test(decodedPath)
+        || /\.(?:pdf|epub|zip|gz|xml|json|txt|jpe?g|png|webp|avif|gif|svg|ico|js|mjs|woff2?|ttf|otf|mp[34]|wav|webm)$/i.test(decodedPath)) {
+        return res.sendStatus(404)
+    }
 
-    const type = path.split(".")[path.split(".").length - 1]
+    await ensureBrowser()
+    const from = SERVER_ROOT + path
 
     let errMsg, errType
     try {
