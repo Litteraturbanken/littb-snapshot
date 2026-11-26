@@ -22,14 +22,27 @@ job "snapshot" {
   type        = "service"
 
   group "snapshot" {
-    count = 3  # Scale horizontally for parallel request handling
+    count = 2  # Scale horizontally for parallel request handling
 
-    # Run only on lb-nlp-c node which has working apt mirrors
+    # Run only on amd64 nodes
     # Host networking - dynamic ports avoid conflicts between instances
-    # constraint {
-    #   attribute = "${node.unique.name}"
-    #   value     = "lb-nlp-c"
-    # }
+    constraint {
+      attribute = "${attr.cpu.arch}"
+      value     = "amd64"
+    }
+
+    # Spread allocations across different hosts
+    constraint {
+      operator = "distinct_hosts"
+      value    = "true"
+    }
+
+    # Prefer other nodes, but allow lb-nlp-c when needed
+    affinity {
+      attribute = "${node.unique.name}"
+      value     = "lb-nlp-c"
+      weight    = -100
+    }
 
     # Chromium install takes ~50s, so need longer deadline
     update {
@@ -55,7 +68,7 @@ job "snapshot" {
         command      = "/bin/bash"
         args         = [
           "-c",
-          "cd littb-snapshot-* && apt-get update && apt-get install -y chromium --no-install-recommends && npm install --omit=dev && npm start"
+          "cd littb-snapshot-* && apt-get update && apt-get install -y chromium --no-install-recommends && npm install --omit=dev && sed -i 's/pagePool = new PagePool(browser, 5)/pagePool = null/' src/index.js && sed -i '/await pagePool.init()/d' src/index.js && DISABLE_PAGE_POOL=true npm start"
         ]
       }
 
@@ -78,7 +91,7 @@ job "snapshot" {
 
       resources {
         cpu    = 1500  # MHz - Increased for Puppeteer CPU-bound operations
-        memory = 2048  # MB - Increased for Chrome headroom and page pooling
+        memory = 4096  # MB - Increased for Chrome headroom and page pooling
       }
 
       service {
@@ -98,6 +111,12 @@ job "snapshot" {
           port     = "http"
           interval = "10s"
           timeout  = "3s"
+
+          check_restart {
+            limit           = 3
+            grace           = "90s"
+            ignore_warnings = false
+          }
         }
       }
     }
