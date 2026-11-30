@@ -68,7 +68,7 @@ job "snapshot" {
         command      = "/bin/bash"
         args         = [
           "-c",
-          "cd littb-snapshot-* && apt-get update && apt-get install -y chromium --no-install-recommends && npm install --omit=dev && sed -i 's/pagePool = new PagePool(browser, 5)/pagePool = null/' src/index.js && sed -i '/await pagePool.init()/d' src/index.js && DISABLE_PAGE_POOL=true npm start"
+          "cd littb-snapshot-* && apt-get update && apt-get install -y chromium --no-install-recommends && npm install --omit=dev && npm start"
         ]
       }
 

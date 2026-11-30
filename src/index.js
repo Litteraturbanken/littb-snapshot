@@ -4,6 +4,7 @@ import crawler from "./crawler"
 import ogPreview from "./og-preview"
 import { readerPageExists } from "./reader-page-exists"
 import PagePool from "./page-pool"
+import RenderCache from "./render-cache"
 import { isTypographyUrl } from "./font-policy"
 
 import puppeteer from "puppeteer"
@@ -54,9 +55,9 @@ async function ensureBrowser() {
             })
             browserError = null
 
-            // Initialize page pool with 5 pages (balances memory usage vs performance)
-            pagePool = new PagePool(browser, 5)
-            await pagePool.init()
+            // The page pool stays off: reused pages lost their CDP session
+            // ("Session closed", detached frames). Production has always run
+            // without it; a new page per render costs well under 100 ms.
         } finally {
             browserInitializing = false
         }
@@ -65,6 +66,10 @@ async function ensureBrowser() {
 
 const SERVER_ROOT = process.env.SERVER_ROOT || "https://litteraturbanken.se"
 const OG_IMAGE_BASE_URL = process.env.OG_IMAGE_BASE_URL || SERVER_ROOT
+const renderCache = new RenderCache({
+    ttlMs: Number(process.env.RENDER_CACHE_TTL_MS || 10 * 60 * 1000),
+    maxEntries: Number(process.env.RENDER_CACHE_MAX_ENTRIES || 500)
+})
 
 function cleanHtml(html) {
     const $ = cheerio.load(html)
@@ -245,12 +250,20 @@ app.get("/{*splat}", async function(req, res) {
         return res.sendStatus(404)
     }
 
+    const started = Date.now()
+    const { value: result, source } = await renderCache.getOrRender(path, () => renderPage(path), r => r.status === 200)
+    console.log(`fetch ${result.status === 200 ? "success" : "error"} for ${path} (${source}, ${Date.now() - started} ms)`)
+    if (result.status === 200) res.type('html')
+    res.status(result.status).send(result.body)
+})
+
+async function renderPage(path) {
     await ensureBrowser()
     const from = SERVER_ROOT + path
 
-    let errMsg, errType
+    let errMsg, errType, content
     try {
-        var content = await crawler({ url : from, browser, pagePool})
+        content = await crawler({ url : from, browser })
     } catch(e) {
         console.warn("fetch error", e)
         if (isBrowserError(e)) {
@@ -277,15 +290,9 @@ app.get("/{*splat}", async function(req, res) {
         }
     }
 
-    if(errType) {
-        console.log("fetch error for", path)
-        res.status(errType).send(errMsg)
-    } else {
-        console.log("fetch success for", path)
-        res.type('html')
-        res.send(cleanHtml(content))
-    }
-})
+    if (errType) return { status: errType, body: errMsg }
+    return { status: 200, body: cleanHtml(content) }
+}
 
 // Global error handlers
 process.on('uncaughtException', (error) => {
