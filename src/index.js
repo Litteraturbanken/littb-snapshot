@@ -2,6 +2,7 @@ import express from "express"
 import { createProxyMiddleware } from "http-proxy-middleware"
 import crawler from "./crawler"
 import ogPreview from "./og-preview"
+import { readerPageExists } from "./reader-page-exists"
 import PagePool from "./page-pool"
 import { isTypographyUrl } from "./font-policy"
 
@@ -118,6 +119,10 @@ app.get('/og-image/{*splat}', async function(req, res) {
     // Only allow reader pages
     if (!ogPreview.isReaderPage(path)) {
         return res.status(400).json({ error: 'OG preview only available for reader pages (URLs containing /sida/)' })
+    }
+
+    if (await readerPageExists(SERVER_ROOT, path) === false) {
+        return res.status(404).json({ error: 'No such Reader page' })
     }
 
     const targetUrl = SERVER_ROOT + path
