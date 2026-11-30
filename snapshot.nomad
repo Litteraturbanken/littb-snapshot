@@ -101,7 +101,10 @@ job "snapshot" {
           "snapshot",
           "puppeteer",
           "caddy-host=snapshot.pub.lb.se",
-          "caddy-ingress=public"
+          "caddy-ingress=public",
+          # Only the lb-infra webservers may call snapshot.pub.lb.se; direct
+          # requests get 403 (lb-infra docs/runbooks/ingress-edge-only.md).
+          "caddy-edge-only=on"
         ]
         provider = "consul"
 
